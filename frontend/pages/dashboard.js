@@ -228,7 +228,7 @@ function TestChat({ orgId }) {
         body: JSON.stringify({ orgId, sessionId: 'dashboard-test', message: text }),
       });
       const data = await res.json();
-      setMessages((m) => [...m, { who: 'bot', text: data.reply || data.error || 'Error' }]);
+      setMessages((m) => [...m, { who: 'bot', text: data.reply || data.error || 'Error', contact: data.contact }]);
     } catch {
       setMessages((m) => [...m, { who: 'bot', text: 'Connection error.' }]);
     }
@@ -253,6 +253,10 @@ function TestChat({ orgId }) {
               : 'max-w-[95%] self-start rounded-2xl rounded-bl-md border border-white/80 bg-white/80 text-ink-900 backdrop-blur'
           }`}>
             {m.who === 'bot' ? renderMarkdown(m.text) : <span className="whitespace-pre-wrap">{m.text}</span>}
+            {m.contact && /^(?:https:\/\/|mailto:[^?]+$|tel:\+\d+$)/.test(m.contact.href) && (
+              <a href={m.contact.href} target={m.contact.href.startsWith('https://') ? '_blank' : undefined}
+                rel="noopener noreferrer" className="block text-brand-700 underline">{m.contact.label}</a>
+            )}
           </div>
         ))}
         {busy && (

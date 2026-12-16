@@ -1,10 +1,13 @@
 const express = require('express');
 const path = require('path');
+const fs = require('node:fs');
 const cors = require('cors');
 const helmet = require('helmet');
 const fileUpload = require('express-fileupload');
 
 const config = require('./config');
+const supabaseAdmin = require('./lib/supabase');
+const { isLogoPayload } = require('./services/widgetLogo');
 const { apiLimiter, chatLimiter } = require('./middleware/rateLimit');
 const { verifyTurnstile } = require('./middleware/turnstile');
 
@@ -279,6 +282,29 @@ app.use(
 |   /chat-api/logo.webp
 |
 */
+
+// Include the current logo in the embed response so the first paint uses it.
+app.get('/widget.js', async (req, res, next) => {
+  const orgId = req.query.org;
+  if (orgId === undefined) return next();
+  if (typeof orgId !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(orgId)) {
+    return res.status(400).send('Invalid widget organization.');
+  }
+  try {
+    const scriptPath = path.join(__dirname, '..', 'public', 'widget.js');
+    const [{ data, error }, source] = await Promise.all([
+      supabaseAdmin.from('widget_branding').select('logo_webp').eq('organization_id', orgId).maybeSingle(),
+      fs.promises.readFile(scriptPath, 'utf8'),
+    ]);
+    if (error) throw error;
+    const logo = data?.logo_webp ?? null;
+    if (logo !== null && !isLogoPayload(logo)) throw new Error('Invalid stored widget logo');
+    res.set('Cache-Control', 'no-store').type('application/javascript')
+      .send(`(function (onewaybotLogo) {\n${source}\n})(${JSON.stringify(logo)});\n`);
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.use(
   express.static(

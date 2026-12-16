@@ -2,13 +2,74 @@ const express = require('express');
 const crypto = require('crypto');
 const supabaseAdmin = require('../lib/supabase');
 const { requireAuth } = require('../middleware/auth');
+const { apiLimiter } = require('../middleware/rateLimit');
 const { WIDGET_TEXT_FIELDS, normalizeWidgetTextForSave } = require('../services/widgetText');
+const { normalizeLogo } = require('../services/widgetLogo');
+const { internationalPhone } = require('../services/contactHandoff');
 
 const router = express.Router();
 
 /** GET /api/org/role — current user's role */
 router.get('/role', requireAuth, (req, res) => {
   res.json({ role: req.role || 'owner' });
+});
+
+async function requireOrgOwner(req, res, next) {
+  try {
+    const { data, error } = await supabaseAdmin.from('organizations').select('id')
+      .eq('id', req.orgId).eq('owner_user_id', req.user.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(403).json({ error: 'Only the organization owner can change widget branding.' });
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+router.get('/widget-branding', apiLimiter, requireAuth, requireOrgOwner, async (req, res, next) => {
+  try {
+    const { data, error } = await supabaseAdmin.from('widget_branding')
+      .select('logo_webp, whatsapp_number').eq('organization_id', req.orgId).maybeSingle();
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store').json({
+      logo: data?.logo_webp || null,
+      whatsapp: data?.whatsapp_number ? '+' + data.whatsapp_number : '',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/widget-branding', apiLimiter, requireAuth, requireOrgOwner, async (req, res, next) => {
+  const updates = {};
+  if ('logo' in req.body) {
+    try {
+      updates.logo_webp = await normalizeLogo(req.body.logo);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  }
+  if ('whatsapp' in req.body) {
+    const value = req.body.whatsapp;
+    const phone = typeof value === 'string' && /^\s*(?:\+|00)/.test(value) && internationalPhone(value);
+    if (value !== '' && !phone) {
+      return res.status(400).json({ error: 'Enter a WhatsApp number with its international country code, starting with +.' });
+    }
+    updates.whatsapp_number = phone || null;
+  }
+  if (!Object.keys(updates).length) return res.status(400).json({ error: 'Choose a branding setting to update.' });
+  try {
+    const { data, error } = await supabaseAdmin.from('widget_branding')
+      .upsert({ organization_id: req.orgId, ...updates }, { onConflict: 'organization_id', defaultToNull: false })
+      .select('logo_webp, whatsapp_number').single();
+    if (error) throw error;
+    res.set('Cache-Control', 'no-store').json({
+      logo: data.logo_webp,
+      whatsapp: data.whatsapp_number ? '+' + data.whatsapp_number : '',
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 /** GET /api/org/me — current org + settings + usage stats */

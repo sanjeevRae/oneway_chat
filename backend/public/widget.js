@@ -138,6 +138,15 @@
       height: 100%;
     }
 
+    #onewaybot-button > img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: white;
+      object-fit: contain;
+    }
+
     #onewaybot-button .compass {
       transform-box: fill-box;
       transform-origin: center;
@@ -765,7 +774,13 @@
   button.setAttribute('aria-label', 'Chat with AI');
   button.setAttribute('aria-controls', 'onewaybot-window');
   button.setAttribute('aria-expanded', 'false');
-  button.innerHTML = `
+  if (typeof onewaybotLogo === 'string') {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = 'data:image/webp;base64,' + onewaybotLogo;
+    button.appendChild(image);
+  } else {
+    button.innerHTML = `
     <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72" aria-hidden="true" focusable="false">
       <circle cx="36" cy="36" r="35.5" fill="#FFFFFF" stroke="#E7ECEA"/>
       <svg x="11" y="11" width="50" height="50" viewBox="0 0 200 200">
@@ -807,7 +822,8 @@
         <circle cx="61.5" cy="58" r="1.1"/>
       </g>
     </svg>
-  `;
+    `;
+  }
 
   launcher.append(welcome, button);
 
@@ -1349,6 +1365,20 @@
     return streamingBubble;
   }
 
+  function appendContact(message, contact) {
+    if (!contact || typeof contact.label !== 'string' ||
+        !/^(?:https:\/\/|mailto:[^?]+$|tel:\+\d+$)/.test(contact.href)) return;
+    const link = document.createElement('a');
+    link.href = contact.href;
+    link.textContent = contact.label;
+    if (link.protocol === 'https:') {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    message.append(document.createElement('br'), link);
+    messages.scrollTop = messages.scrollHeight;
+  }
+
   /* =========================
      MOBILE KEYBOARD (visualViewport)
 
@@ -1648,6 +1678,7 @@
                     replyText
                   );
                 }
+                if (streamingBubble) appendContact(streamingBubble, payload.contact);
                 if (
                   serverSession !==
                     sessionId &&
@@ -1707,11 +1738,12 @@
         return;
       }
 
-      addMessage(
+      const reply = addMessage(
         data.reply ||
           'Sorry, I could not generate a response.',
         'bot'
       );
+      appendContact(reply, data.contact);
 
     } catch (error) {
 

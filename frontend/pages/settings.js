@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../lib/supabaseClient';
+import WidgetBranding from '../components/WidgetBranding';
 
 const DEFAULT_WELCOME = 'Hi! How can I help you today?';
 const DEFAULT_SEND = 'Send';
@@ -225,6 +226,7 @@ export default function Settings() {
           </button>
         </div>
       </form>
+      <WidgetBranding />
     </main>
   );
 }

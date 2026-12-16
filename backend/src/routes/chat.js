@@ -4,6 +4,7 @@ const { retrieveContext, trackUsage } = require('../services/rag');
 const { buildSystemPrompt, getToolSchemas, runChatTurn, runChatTurnStream } = require('../services/groq');
 const { createToolExecutor } = require('../services/tools');
 const { widgetTextOrDefault } = require('../services/widgetText');
+const { HANDOFF_REPLY, findContact, needsHandoff, mayBeHandoff } = require('../services/contactHandoff');
 const config = require('../config');
 
 const router = express.Router();
@@ -20,6 +21,19 @@ const ANSWER_CACHE_MAX = 500;
 
 function normalizeQuestion(q) {
   return String(q || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+async function resolveHandoff(orgId) {
+  const [knowledge, branding] = await Promise.allSettled([
+    supabaseAdmin.rpc('find_chat_contact_sections', { org_id: orgId }),
+    supabaseAdmin.from('widget_branding').select('whatsapp_number').eq('organization_id', orgId).maybeSingle(),
+  ]);
+  for (const result of [knowledge, branding]) {
+    if (result.status === 'rejected' || result.value.error) {
+      console.warn('Could not load one of the chat contact sources.');
+    }
+  }
+  return findContact(knowledge.value?.data || [], branding.value?.data?.whatsapp_number);
 }
 
 /*
@@ -231,6 +245,7 @@ router.post('/', async (req, res) => {
     */
     if (wantsStream) {
       let streamed = '';
+      let emitted = false;
       let finalReply = '';
       let executedTools = [];
       let provider = 'groq';
@@ -258,7 +273,12 @@ router.post('/', async (req, res) => {
           onDelta: (d) => {
             if (d) {
               streamed += d;
-              emit(d);
+              if (emitted) {
+                emit(d);
+              } else if (!mayBeHandoff(streamed)) {
+                emit(streamed);
+                emitted = true;
+              }
             }
           },
         });
@@ -267,7 +287,7 @@ router.post('/', async (req, res) => {
         finalReply = out.reply || streamed;
       } catch (llmErr) {
         console.error('Groq stream error:', llmErr.message);
-        if (streamed) {
+        if (emitted) {
           finalReply = streamed; // tokens already on the wire stand as the reply
         } else {
           try {
@@ -275,7 +295,6 @@ router.post('/', async (req, res) => {
             finalReply = retry.reply;
             executedTools = retry.toolCallsExecuted;
             provider = retry.provider;
-            emit(finalReply);
           } catch (finalErr) {
             console.error('Groq error:', finalErr.message);
             res.write(
@@ -295,6 +314,11 @@ router.post('/', async (req, res) => {
         }
       }
 
+      const unanswered = needsHandoff(finalReply);
+      const contact = unanswered ? await resolveHandoff(orgId) : null;
+      if (unanswered) finalReply = HANDOFF_REPLY;
+      if (!emitted) emit(finalReply);
+
       res.write(
         `data: ${JSON.stringify({
           done: true,
@@ -303,12 +327,13 @@ router.post('/', async (req, res) => {
           actions: executedTools,
           sources: contextChunks.map((c) => c.id),
           provider,
+          ...(contact && { contact }),
         })}\n\n`
       );
       res.end();
 
       persistTurn({ orgId, sessionId, channel, userMessage: message, assistantMessage: finalReply });
-      if (!executedTools.length && finalReply) {
+      if (!unanswered && !executedTools.length && finalReply) {
         if (answerCache.size >= ANSWER_CACHE_MAX) answerCache.clear();
         answerCache.set(cacheKey, {
           reply: finalReply,
@@ -336,7 +361,10 @@ router.post('/', async (req, res) => {
     }
 
     // Only pure-KB answers are cached (tool replies may be session-specific).
-    if (!result.toolCallsExecuted.length && result.reply) {
+    const unanswered = needsHandoff(result.reply);
+    const contact = unanswered ? await resolveHandoff(orgId) : null;
+    const reply = unanswered ? HANDOFF_REPLY : result.reply;
+    if (!unanswered && !result.toolCallsExecuted.length && reply) {
       if (answerCache.size >= ANSWER_CACHE_MAX) answerCache.clear();
       answerCache.set(cacheKey, {
         reply: result.reply,
@@ -353,14 +381,15 @@ router.post('/', async (req, res) => {
       writes in the background once the response is already on the wire.
     */
     res.json({
-      reply: result.reply,
+      reply,
       actions: result.toolCallsExecuted,
       sources: contextChunks.map((c) => c.id),
       provider: result.provider,
+      ...(contact && { contact }),
     });
 
-    console.log(`[Chat] Response: ${result.reply.substring(0, 200)}...`);
-    persistTurn({ orgId, sessionId, channel, userMessage: message, assistantMessage: result.reply });
+    console.log(`[Chat] Response: ${reply.substring(0, 200)}...`);
+    persistTurn({ orgId, sessionId, channel, userMessage: message, assistantMessage: reply });
   } catch (err) {
     console.error('Chat route error:', err);
     res.status(500).json({ error: 'Internal server error' });

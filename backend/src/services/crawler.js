@@ -14,6 +14,7 @@
  * Budget: MAX_PAGES pages, DISCOVER_DEADLINE_MS to start new fetches,
  * PER_PAGE_TIMEOUT_MS per fetch — worst case ≈ deadline + one timeout.
  */
+const { crawlContactLines } = require('./contactHandoff');
 const dns = require('dns').promises;
 const { JSDOM } = require('jsdom');
 const { Readability } = require('@mozilla/readability');
@@ -360,6 +361,7 @@ function extractPage(html, pageUrl) {
   const desc = metaDesc ? (metaDesc.getAttribute('content') || '').trim() : '';
   const ld = collectJsonLd(doc);
   const links = collectLinks(doc, pageUrl);
+  const contacts = crawlContactLines(doc, pageUrl);
 
   let text = '';
   let gotArticle = false;
@@ -422,7 +424,7 @@ function extractPage(html, pageUrl) {
   }
 
   try { dom.window.close(); } catch { /* noop */ }
-  return { title, desc, ld, links, text: normalizeText(text) };
+  return { title, desc, ld, links, contacts, text: normalizeText(text) };
 }
 
 async function fetchAndExtract(url, hostCache) {
@@ -624,7 +626,7 @@ async function crawlSite(rawUrl) {
       if (fingerprint && seenContent.has(fingerprint)) continue; // alias pages
       if (pages.length >= MAX_PAGES) break;
       seenContent.add(fingerprint);
-      pages.push({ url, title: page.title, text: page.text.slice(0, MAX_PAGE_CHARS) });
+      pages.push({ url, title: page.title, contacts: page.contacts, text: page.text.slice(0, MAX_PAGE_CHARS) });
       collectedChars += page.text.length;
       if (pages.length === 1) siteMeta = { title: page.title, desc: page.desc, ld: page.ld };
       for (const link of page.links) pushUrl(link);
@@ -640,7 +642,15 @@ async function crawlSite(rawUrl) {
   }
 
   // Cross-page footer/nav dedupe before assembly
-  const cleaned = stripRepeatedBoilerplate(pages);
+  const seenContacts = new Set();
+  const cleaned = stripRepeatedBoilerplate(pages).map((page) => {
+    const contacts = page.contacts.filter((contact) => {
+      if (seenContacts.has(contact)) return false;
+      seenContacts.add(contact);
+      return true;
+    });
+    return { ...page, text: [...contacts, page.text].join('\n').slice(0, MAX_PAGE_CHARS) };
+  });
 
   // Assemble one learnable document: site header + per-page sections
   const header = [`Website: ${siteMeta.title || seedUrl.hostname}`, `Source: ${seedUrl.hostname}`];

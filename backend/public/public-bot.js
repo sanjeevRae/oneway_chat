@@ -103,6 +103,20 @@
       .replace(/'/g, '&#039;');
   }
 
+  function appendContact(message, contact) {
+    if (!contact || typeof contact.label !== 'string' ||
+        !/^(?:https:\/\/|mailto:[^?]+$|tel:\+\d+$)/.test(contact.href)) return;
+    const link = document.createElement('a');
+    link.href = contact.href;
+    link.textContent = contact.label;
+    if (link.protocol === 'https:') {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    message.append(document.createElement('br'), link);
+    messages.scrollTop = messages.scrollHeight;
+  }
+
   function renderMarkdown(text) {
     if (!text) return '';
 
@@ -352,11 +366,12 @@
         return;
       }
 
-      addMessage(
+      const reply = addMessage(
         data.reply ||
         'Sorry, I could not generate a response.',
         'bot'
       );
+      appendContact(reply, data.contact);
 
     } catch (error) {
 

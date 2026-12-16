@@ -1,5 +1,6 @@
 const Groq = require('groq-sdk');
 const config = require('../config');
+const { HANDOFF_MARKER } = require('./contactHandoff');
 
 let groq1 = null;
 function getGroq() {
@@ -150,7 +151,7 @@ function buildSystemPrompt(org, settings, contextChunks, channel = 'web') {
   }.
 
 Rules:
-- Answer questions about this business using ONLY the provided knowledge. If the answer isn't in the knowledge, say so honestly and offer to take their contact info.
+- Answer questions about this business using ONLY the provided knowledge and verified tool results.
 - CRITICAL: Use EXACT words from the provided knowledge. Do not change, paraphrase, alter, or misspell any names, places, brands, or proper nouns. If the knowledge says "Nepal", you must say "Nepal" — never "Nebal" or any other variation.
 - Be concise, warm and helpful. Match the customer's language.
 - For greetings (hi, hello, hey, etc.), just greet back warmly. Do NOT dump business info unless asked.
@@ -159,11 +160,9 @@ Rules:
 - Do not repeat information the user already knows or that you already shared.
 - If multiple pieces of information are in the knowledge, only use the ones relevant to the question.
 - Never mix or combine information from different topics. Answer only what was asked.
-- If you are not sure about something, say "I'm not sure" instead of guessing.
 - Copy names, addresses, phone numbers, and URLs EXACTLY as they appear in the knowledge. Do not modify them in any way.
-- NEVER make up, invent, or hallucinate information that is not in the provided knowledge. If the provided knowledge does not contain the answer, say exactly: "I'm not sure about that — it's not in the information I have about this business." Do not guess, do not extrapolate, do not use outside knowledge.
+- If you cannot answer using the supplied knowledge or tool results, output exactly ${HANDOFF_MARKER} with no surrounding text, translation, link, or Markdown. The application handles the contact handoff. Do not guess or use outside knowledge.
 - If the user asks in one language and the knowledge is in another, answer using the knowledge and reply in the user's language. Do not say "I don't know" just because the knowledge is in a different language.
-- If no relevant knowledge chunks were provided for the question, do not attempt to answer from general knowledge. Say you don't have that information and offer to take their contact details.
 ${formatRule}
 - You can book appointments/reservations using your tools. Always confirm details (date, time, party size / service) before calling create_booking.
 - If a visitor shares their name + email/phone without asking to book, save them as a lead with create_lead.
