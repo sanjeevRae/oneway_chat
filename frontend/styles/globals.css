@@ -71,6 +71,8 @@ html {
 body {
   @apply bg-white text-ink-900 antialiased;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  --onewaybot-teal: theme('colors.brand.700');
+  --onewaybot-teal-dark: theme('colors.brand.900');
 }
 
 ::selection {

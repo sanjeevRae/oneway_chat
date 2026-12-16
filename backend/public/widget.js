@@ -30,11 +30,26 @@
   let welcomeMessage =
     'Hi! How can I help you today?';
 
-
-
   const sessionKey = 'onewaybot_session_' + orgId;
+  const welcomeDismissedKey = 'onewaybot_welcome_dismissed_' + orgId;
 
-  let sessionId = localStorage.getItem(sessionKey);
+  function readStorage(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // The widget can still run when browser storage is unavailable.
+    }
+  }
+
+  let sessionId = readStorage(sessionKey);
 
   if (!sessionId) {
     sessionId =
@@ -45,7 +60,7 @@
           '_' +
           Math.random().toString(36).slice(2);
 
-    localStorage.setItem(sessionKey, sessionId);
+    writeStorage(sessionKey, sessionId);
   }
 
   /* =========================
@@ -62,8 +77,8 @@
     #onewaybot-window *,
     #onewaybot-window *::before,
     #onewaybot-window *::after,
-    #onewaybot-button,
-    #onewaybot-button * {
+    #onewaybot-launcher,
+    #onewaybot-launcher * {
       box-sizing: border-box;
     }
 
@@ -73,55 +88,194 @@
       margin: 0;
     }
 
-    #onewaybot-button {
-      position: fixed;
-      right: 20px;
-      bottom: 20px;
-
-      width: 60px;
-      height: 60px;
-
-      border: 0;
-      border-radius: 50%;
-
-      background: #ffffff;
-
-      cursor: pointer;
-
-      z-index: 2147483646;
-
-      box-shadow: 0 8px 30px rgba(0, 0, 0, .25);
-
-      display: flex;
-      align-items: center;
-      justify-content: center;
-
-      padding: 8px;
-
-      overflow: hidden;
+    #onewaybot-launcher,
+    #onewaybot-window {
+      --onewaybot-spacing: 24px;
+      --onewaybot-button-size: 72px;
+      /* Host pages can reserve space for fixed navigation or consent banners. */
+      --onewaybot-bottom: calc(
+        var(--onewaybot-spacing) + env(safe-area-inset-bottom, 0px) + var(--onewaybot-bottom-offset, 0px)
+      );
+      --onewaybot-right: calc(var(--onewaybot-spacing) + env(safe-area-inset-right, 0px));
     }
 
-    #onewaybot-button img {
+    #onewaybot-launcher {
+      position: fixed;
+      right: var(--onewaybot-right);
+      bottom: var(--onewaybot-bottom);
+      left: calc(var(--onewaybot-spacing) + env(safe-area-inset-left, 0px));
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 2147483646;
+    }
+
+    #onewaybot-launcher button {
+      font: inherit;
+      cursor: pointer;
+      margin: 0;
+    }
+
+    #onewaybot-button {
+      width: var(--onewaybot-button-size);
+      height: var(--onewaybot-button-size);
+      display: block;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      padding: 0;
+      pointer-events: auto;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, .12), 0 2px 6px rgba(0, 0, 0, .05);
+      animation: onewaybot-launcher-in 300ms ease-out both;
+      transition: transform 600ms ease, box-shadow 600ms ease;
+    }
+
+    #onewaybot-button > svg {
+      display: block;
       width: 100%;
       height: 100%;
+    }
 
-      object-fit: contain;
+    #onewaybot-button .compass {
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: transform 600ms ease;
+    }
 
+    #onewaybot-button .onewaybot-chat-badge {
+      fill: var(--onewaybot-teal, #047857);
+    }
+
+    @media (hover: hover) {
+      #onewaybot-button:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, .16), 0 3px 8px rgba(0, 0, 0, .07);
+      }
+
+      #onewaybot-button:hover .compass {
+        transform: rotate(45deg);
+      }
+    }
+
+    #onewaybot-welcome {
+      position: relative;
+      width: max-content;
+      max-width: min(320px, 100%);
+      background: #ffffff;
+      border: 1px solid #e7ecea;
+      border-radius: 16px 16px 4px 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .08);
+      pointer-events: auto;
+      animation: onewaybot-welcome-in 300ms ease-out both;
+    }
+
+    #onewaybot-welcome[hidden] {
+      display: none;
+    }
+
+    #onewaybot-welcome-open {
+      display: block;
+      width: 100%;
+      max-height: calc(100vh - var(--onewaybot-bottom) - var(--onewaybot-button-size) - 24px);
+      max-height: calc(100dvh - var(--onewaybot-bottom) - var(--onewaybot-button-size) - 24px);
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+      padding: 14px 44px 14px 18px;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+      text-align: left;
+    }
+
+    #onewaybot-welcome-message,
+    #onewaybot-welcome-name {
+      display: block;
+      white-space: pre-line;
+    }
+
+    #onewaybot-welcome-message {
+      color: var(--onewaybot-teal-dark, #064e3b);
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    #onewaybot-welcome-name {
+      margin-top: 4px;
+      color: #4b5563;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.4;
+    }
+
+    #onewaybot-welcome-dismiss {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
       border-radius: 50%;
+      background: transparent;
+      color: #4b5563;
+    }
+
+    #onewaybot-welcome-dismiss:hover {
+      background: #eef3f1;
+    }
+
+    #onewaybot-launcher button:focus-visible {
+      outline: 2px solid var(--onewaybot-teal, #047857);
+      outline-offset: 3px;
+    }
+
+    #onewaybot-welcome-open:focus-visible {
+      outline-offset: -3px;
+    }
+
+    @keyframes onewaybot-launcher-in {
+      from { opacity: 0; scale: .92; }
+      to { opacity: 1; scale: 1; }
+    }
+
+    @keyframes onewaybot-welcome-in {
+      from { opacity: 0; translate: 0 8px; }
+      to { opacity: 1; translate: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #onewaybot-button,
+      #onewaybot-button .compass,
+      #onewaybot-welcome {
+        animation: none;
+        transition: none;
+        transform: none;
+      }
+
+      #onewaybot-button:hover,
+      #onewaybot-button:hover .compass {
+        transform: none;
+      }
     }
 
     #onewaybot-window {
       position: fixed;
 
-      right: 20px;
-      bottom: 90px;
+      --onewaybot-window-bottom: calc(var(--onewaybot-bottom) + var(--onewaybot-button-size) + 12px);
+      right: var(--onewaybot-right);
+      bottom: var(--onewaybot-window-bottom);
 
       width: 360px;
       height: 520px;
 
       /* Never wider or taller than the viewport it sits in. */
-      max-width: calc(100vw - 32px);
-      max-height: calc(100vh - 110px);
+      max-width: calc(100vw - var(--onewaybot-right) - var(--onewaybot-spacing) - env(safe-area-inset-left, 0px));
+      max-height: calc(100vh - var(--onewaybot-window-bottom) - 20px);
 
       background: #ffffff;
 
@@ -147,7 +301,7 @@
 
     @supports (height: 100dvh) {
       #onewaybot-window {
-        max-height: calc(100dvh - 110px);
+        max-height: calc(100dvh - var(--onewaybot-window-bottom) - 20px);
       }
     }
 
@@ -568,9 +722,9 @@
         font-size: 16px;
       }
 
-      #onewaybot-button {
-        right: 15px;
-        bottom: 15px;
+      #onewaybot-launcher {
+        --onewaybot-spacing: 16px;
+        --onewaybot-button-size: 62px;
       }
     }
   `;
@@ -578,28 +732,93 @@
   document.head.appendChild(style);
 
   /* =========================
-     BUTTON
+     LAUNCHER
   ========================= */
 
+  const launcher = document.createElement('div');
+  launcher.id = 'onewaybot-launcher';
+
+  const welcome = document.createElement('div');
+  welcome.id = 'onewaybot-welcome';
+  welcome.hidden = true;
+  welcome.innerHTML = `
+    <button id="onewaybot-welcome-open" type="button" aria-controls="onewaybot-window">
+      <span id="onewaybot-welcome-message"></span>
+      <span id="onewaybot-welcome-name">OneWay Bot</span>
+    </button>
+    <button id="onewaybot-welcome-dismiss" type="button" aria-label="Dismiss welcome message">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false">
+        <path d="m4 4 8 8m0-8-8 8"/>
+      </svg>
+    </button>
+  `;
+
+  const welcomeOpen = welcome.querySelector('#onewaybot-welcome-open');
+  const welcomeDismiss = welcome.querySelector('#onewaybot-welcome-dismiss');
+  const welcomeText = welcome.querySelector('#onewaybot-welcome-message');
+  const welcomeName = welcome.querySelector('#onewaybot-welcome-name');
+  welcomeText.textContent = welcomeMessage;
+
   const button = document.createElement('button');
-
   button.id = 'onewaybot-button';
-
   button.type = 'button';
+  button.setAttribute('aria-label', 'Chat with AI');
+  button.setAttribute('aria-controls', 'onewaybot-window');
+  button.setAttribute('aria-expanded', 'false');
+  button.innerHTML = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72" aria-hidden="true" focusable="false">
+      <circle cx="36" cy="36" r="35.5" fill="#FFFFFF" stroke="#E7ECEA"/>
+      <svg x="11" y="11" width="50" height="50" viewBox="0 0 200 200">
+        <g class="compass" fill="none" stroke="#B68B2D" stroke-width="3.2" stroke-linecap="square">
+          <circle cx="100" cy="100" r="97"/>
+          <circle cx="100" cy="100" r="80"/>
+          <path id="onewaybot-compass-ticks"
+            d="M100 16V3
+               M123.3 13.1L125.1 6.3
+               M145 22.1L148.5 16
+               M163.6 36.4L168.6 31.4
+               M177.9 55L184 51.5
+               M186.9 76.7L193.7 74.9"/>
+          <use href="#onewaybot-compass-ticks" transform="rotate(90 100 100)"/>
+          <use href="#onewaybot-compass-ticks" transform="rotate(180 100 100)"/>
+          <use href="#onewaybot-compass-ticks" transform="rotate(270 100 100)"/>
+          <g stroke="#D9A93B" stroke-width="3.8">
+            <polygon points="136.8,63.2 112.4,94 95.1,104.9 106,87.6"/>
+            <polygon points="136.8,136.8 106,112.4 95.1,95.1 112.4,106"/>
+            <polygon points="63.2,136.8 87.6,106 104.9,95.1 94,112.4"/>
+            <polygon points="63.2,63.2 94,87.6 104.9,104.9 87.6,94"/>
+            <polygon points="100,26 105.5,85 100,107 94.5,85"/>
+            <polygon points="174,100 115,105.5 93,100 115,94.5"/>
+            <polygon points="100,174 94.5,115 100,93 105.5,115"/>
+            <polygon points="26,100 85,94.5 107,100 85,105.5"/>
+            <circle cx="100" cy="100" r="4" fill="#D9A93B"/>
+          </g>
+        </g>
+      </svg>
+      <g class="onewaybot-chat-badge">
+        <circle cx="58" cy="58" r="12.5" stroke="#FFFFFF" stroke-width="2.5"/>
+        <path fill="#FFFFFF"
+          d="M58 51.5c-5 0-8.5 2.9-8.5 6.5
+             0 2 1 3.6 2.8 4.8L51 66l4.8-1.8
+             q1.1.3 2.2.3c5 0 8.5-2.9 8.5-6.5
+             s-3.5-6.5-8.5-6.5Z"/>
+        <circle cx="54.5" cy="58" r="1.1"/>
+        <circle cx="58" cy="58" r="1.1"/>
+        <circle cx="61.5" cy="58" r="1.1"/>
+      </g>
+    </svg>
+  `;
 
-  button.setAttribute(
-    'aria-label',
-    'Open chat'
-  );
+  launcher.append(welcome, button);
 
-  const logo = document.createElement('img');
+  const welcomeTimer = readStorage(welcomeDismissedKey) === '1'
+    ? null
+    : setTimeout(() => { welcome.hidden = false; }, 4000);
 
-  logo.src =
-    'https://test.onewaynepal.com/chat-api/logo.webp';
-
-  logo.alt = 'OneWay Bot';
-
-  button.appendChild(logo);
+  function hideWelcome() {
+    clearTimeout(welcomeTimer);
+    welcome.hidden = true;
+  }
 
   /* =========================
      CHAT WINDOW
@@ -608,6 +827,8 @@
   const chat = document.createElement('div');
 
   chat.id = 'onewaybot-window';
+  chat.setAttribute('role', 'dialog');
+  chat.setAttribute('aria-labelledby', 'onewaybot-title');
 
   chat.innerHTML = `
     <div id="onewaybot-header">
@@ -640,8 +861,10 @@
     </div>
   `;
 
-  document.body.appendChild(button);
+  document.body.appendChild(launcher);
   document.body.appendChild(chat);
+
+  const title = chat.querySelector('#onewaybot-title');
 
   const messages =
     document.getElementById(
@@ -686,19 +909,12 @@
       if (data.welcomeMessage) {
         welcomeMessage =
           data.welcomeMessage;
+        welcomeText.textContent = welcomeMessage;
       }
 
       if (data.botName) {
-
-        const header =
-          document.querySelector(
-            '#onewaybot-header span'
-          );
-
-        if (header) {
-          header.textContent =
-            data.botName;
-        }
+        title.textContent = data.botName;
+        welcomeName.textContent = data.botName;
       }
 
       /*
@@ -1196,6 +1412,8 @@
 
   function openChat() {
 
+    hideWelcome();
+    button.setAttribute('aria-expanded', 'true');
     chat.style.display = 'flex';
 
     startViewportSync();
@@ -1224,6 +1442,8 @@
     stopViewportSync();
 
     chat.style.display = 'none';
+    button.setAttribute('aria-expanded', 'false');
+    button.focus({ preventScroll: true });
   }
 
   /* =========================
@@ -1676,10 +1896,24 @@
     openChat
   );
 
+  welcomeOpen.addEventListener('click', openChat);
+  welcomeDismiss.addEventListener('click', () => {
+    writeStorage(welcomeDismissedKey, '1');
+    hideWelcome();
+    button.focus({ preventScroll: true });
+  });
+
   close.addEventListener(
     'click',
     closeChat
   );
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && chat.style.display === 'flex') {
+      event.preventDefault();
+      closeChat();
+    }
+  });
 
   send.addEventListener(
     'click',
